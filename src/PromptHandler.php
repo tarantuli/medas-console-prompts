@@ -16,7 +16,8 @@ readonly class PromptHandler
     private mixed $stdin;
 
     public function __construct(
-        private Printer $printer,
+        private Printer     $printer,
+        private HiddenInput $hiddenInput,
     )
     {
         $stdin = fopen('php://stdin', 'r');
@@ -62,7 +63,7 @@ readonly class PromptHandler
                 $this->printer->print(Text::create('> ', SafeColor::DarkYellow));
             }
 
-            $response = fgets($this->stdin);
+            $response = $prompt instanceof HidesInput ? $this->readHidden() : fgets($this->stdin);
 
             if ($response === false) {
                 throw new Exceptions\FailedToReadFromStdin();
@@ -80,6 +81,32 @@ readonly class PromptHandler
         } while (!$result->gotResponse);
 
         return $result;
+    }
+
+    /**
+     * Input that comes from a pipe or a file shows nowhere, so it is read as any other.
+     */
+    private function readHidden(): string|false
+    {
+        if (stream_isatty($this->stdin)) {
+            $response = $this->hiddenInput->readLine();
+
+            // The Enter that ended the line did not show either
+            $this->printer->printLine();
+
+            if ($response !== null) {
+                return $response;
+            }
+
+            $this->printer->printLine(Text::create(
+                'What you type cannot be hidden in this terminal, so it will show.',
+                SafeColor::DarkYellow
+            ));
+        }
+
+        $response = fgets($this->stdin);
+
+        return $response === false ? false : rtrim($response, "\r\n");
     }
 
     private function addOptions(array $blocks, array $messageFormat, array $options): array

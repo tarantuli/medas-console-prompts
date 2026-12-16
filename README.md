@@ -8,15 +8,16 @@ A structured prompt system built on top of `medas-console`. Where `medas-console
 
 `PromptHandler` drives the interaction loop: it prints the optional preamble message once, then repeatedly prints the prompt line, and reads a line from stdin until `Prompt::isValid()` returns `true`. Invalid responses are collected in `Result::$invalidResponses` for post-processing if needed. A `handleTest()` method accepts a pre-supplied array of responses, making prompt logic unit-testable without stdin.
 
-Three prompt implementations are provided:
+Four prompt implementations are provided:
 
 | Class                  | Accepts                                                                                   |
 |------------------------|-------------------------------------------------------------------------------------------|
 | `TextPrompt`           | Any input; optional `\Closure` validator                                                  |
+| `PasswordPrompt`       | Like `TextPrompt`, but what is typed does not show, and is not trimmed                    |
 | `OptionsPrompt`        | Only values present in a supplied `array`                                                 |
 | `VerboseOptionsPrompt` | Like `OptionsPrompt`, but auto-renders each option as `Label [key]` inline in the message |
 
-A fourth type, `ListPrompt`, is not a `Prompt` at all -- it collects a *sequence* of free-text lines rather than validating a single response, so it is driven through its own `PromptHandler::handleList()` entry point (with a matching `handleListTest()`).
+A fifth type, `ListPrompt`, is not a `Prompt` at all -- it collects a *sequence* of free-text lines rather than validating a single response, so it is driven through its own `PromptHandler::handleList()` entry point (with a matching `handleListTest()`).
 
 ## Usage
 
@@ -61,6 +62,22 @@ readonly class CreateUserCommand extends BaseConsoleCommand
     }
 }
 ```
+
+**`PasswordPrompt` — input that does not show while it is typed:**
+
+```php
+use Medas\ConsolePrompts\{PasswordPrompt, PromptHandler};
+
+$result = $this->promptHandler->handle(new PasswordPrompt(
+    validator: fn(string $v) => mb_strlen($v) >= 12,
+    message: Text::create('Choose a password (min 12 characters).'),
+    prompt: Text::create('Password: '),
+    invalidResponseMessage: Text::create('Password must be at least 12 characters.', SafeColor::LightRed),
+));
+```
+
+It uses `stty` on Linux and macOS and PowerShell on Windows. In a terminal where neither works, the handler says that
+the input will show. Any `Prompt` of your own gets the same by implementing `HidesInput`.
 
 **`OptionsPrompt` — constrained to a fixed set of values:**
 
@@ -137,31 +154,41 @@ use Medas\Console\{Printable, Text};
 use Medas\Console\Formats\SafeColor;
 use Medas\ConsolePrompts\Prompt;
 
-readonly class PasswordPrompt implements Prompt
+readonly class PortPrompt implements Prompt
 {
     public function message(): Printable|null
     {
-        return Text::create('Choose a password (min 12 characters).', SafeColor::LightYellow);
+        return Text::create('Choose a port number.', SafeColor::LightYellow);
     }
 
     public function prompt(): Printable|null
     {
-        return Text::create('Password: ');
+        return Text::create('Port: ');
     }
 
     public function isValid(string $response): bool
     {
-        return mb_strlen($response) >= 12;
+        return ctype_digit($response) && $response > 0 && $response <= 65535;
     }
 
     public function invalidResponseMessage(): Printable|null
     {
-        return Text::create('Password must be at least 12 characters.', SafeColor::LightRed);
+        return Text::create('A port is a number from 1 to 65535.', SafeColor::LightRed);
+    }
+
+    public function default(): string|null
+    {
+        return null;
+    }
+
+    public function doTrim(): bool
+    {
+        return true;
     }
 }
 
-$result = $this->promptHandler->handle(new PasswordPrompt());
-$password = $result->response;
+$result = $this->promptHandler->handle(new PortPrompt());
+$port = (int) $result->response;
 ```
 
 **Testing prompt logic without stdin:**
